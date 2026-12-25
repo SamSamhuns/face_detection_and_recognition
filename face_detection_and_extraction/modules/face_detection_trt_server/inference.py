@@ -1,14 +1,15 @@
 import sys
 import time
 import numpy as np
+import torch
 from python_on_whales import docker
 
 sys.path.append(".")
 from modules.face_detection_trt_server.triton_utils import FlagConfig, get_client_and_model_metadata_config
 from modules.face_detection_trt_server.triton_utils import parse_model_grpc, get_inference_responses
-from modules.yolov5_face.onnx.onnx_utils import preprocess_image, get_bboxes_confs_areas
+from modules.yolov5_face.onnx.onnx_utils import preprocess_image
+from modules.yolov5_face.model import YOLOV5FaceModel
 from modules.utils.image import draw_bbox_on_image
-from modules.models.base import PostProcessedDetection
 
 
 class TritonServerInferenceSession(object):
@@ -73,8 +74,9 @@ class TritonServerInferenceSession(object):
                              output_name, dtype, max_batch_size)
 
     @staticmethod
-    def inference_trt_model_yolov5_face(inf_sess, cv2_image, model_in_size, **kwargs):
-        image_data = preprocess_image(cv2_image, input_size=model_in_size)
+    def inference_trt_model_yolov5_face(inf_sess, net_img):
+        """inf_func for YOLOV5FaceModel. The server gets a padded image and returns boxes in pixels of that image"""
+        image_data = preprocess_image(net_img)
         if len(image_data) == 0:
             print("Image data is missing. Aborting inference")
             return -1
@@ -100,24 +102,20 @@ class TritonServerInferenceSession(object):
             "ENSEMBLE_FACE_DETECTOR_CONFS")
         bbox_confs = bbox_confs.reshape(len(bbox_confs), 1)
         detection_result = np.concatenate([boxes, bbox_confs], axis=1)
-        return detection_result
+        return torch.from_numpy(detection_result)
 
 
 if __name__ == "__main__":
     import cv2
-    inf = TritonServerInferenceSession(0.7, 0.10)
+    # area threshold 0: the server knows only the padded size, YOLOV5FaceModel filters by area
+    inf = TritonServerInferenceSession(0.7, 0)
+    net = YOLOV5FaceModel(inf, 0.7, 0.10, inf.inference_trt_model_yolov5_face, (640, 640))
     cv2_image = cv2.imread(sys.argv[1])
-    out = inf.inference_trt_model_yolov5_face(inf, cv2_image, (640, 640))
-    print("detections out shape", out.shape)
-    oh, ow = cv2_image.shape[:2]
-    boxes, bbox_confs, bbox_area_percs = get_bboxes_confs_areas(
-        out, 0.7, 0.10, (ow, oh), (640, 640))
-
-    dets = PostProcessedDetection(boxes, bbox_confs, bbox_area_percs)
+    dets = net(cv2_image)
     draw_bbox_on_image(cv2_image, dets)
 
-    print("boxes", boxes)
-    print("bbox_confs", bbox_confs)
-    print("bbox_area_percs", bbox_area_percs)
+    print("boxes", dets.boxes)
+    print("bbox_confs", dets.bbox_confs)
+    print("bbox_areas", dets.bbox_areas)
     cv2.imshow("YOLOv5 face", cv2_image)
     cv2.waitKey(0)

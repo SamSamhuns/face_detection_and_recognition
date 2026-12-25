@@ -38,14 +38,9 @@ class OVModel(Model):
             print("Input Shape: ", self.in_shape)
             print("Output Shape: ", self.out_shape)
 
-    def __call__(
-            self,
-            cv2_img: np.ndarray) -> np.ndarray:
-        # preprocess
-        N, C, H, W = self.in_shape
-        resized = pad_resize_image(cv2_img, (W, H))  # padded resize
-        resized = resized.transpose((2, 0, 1))  # HWC to CHW
-        in_image = resized.reshape((N, C, H, W))
+    def _detect(self, net_img: np.ndarray) -> np.ndarray:
+        # HWC to NCHW
+        in_image = net_img.transpose((2, 0, 1)).reshape(self.in_shape)
         # openVINO expects BGR format
         detections = self.compiled_model([in_image])
         detections = detections[self.out_layer_ir][0][0]

@@ -16,10 +16,9 @@ from scipy.io import loadmat
 
 sys.path.append(".")
 from modules.utils.parser import get_argparse
-from modules.utils.image import check_img_size
 from modules.utils.files import read_pickle, write_json
-from modules.yolov5_face.onnx.onnx_utils import inference_onnx_model_yolov5_face, get_bboxes_confs_areas
 from modules.mobile_facenet.utils import inference_onnx_model_mobile_facenet as inference_face_feats
+from detect_face_yolov5_face import load_model as load_yolov5_face
 
 today = datetime.today()
 year, month, day, hour, minute, sec = today.year, today.month, today.day, today.hour, today.minute, today.second
@@ -29,18 +28,11 @@ logging.basicConfig(filename=f'logs/imdb_wiki_face_extract_statistics_{year}{mon
 
 
 class Net(object):
-    __slots__ = ["face_net", "feat_net", "det_thres",
-                 "bbox_area_thres", "face_det_in_size", "face_feat_in_size"]
+    __slots__ = ["face_net", "feat_net", "face_feat_in_size"]
 
-    def __init__(self, face_net, feat_net, det_thres, bbox_area_thres, face_det_in_size, face_feat_in_size):
+    def __init__(self, face_net, feat_net, face_feat_in_size):
         self.face_net = face_net
         self.feat_net = feat_net
-        self.det_thres = det_thres
-        self.bbox_area_thres = bbox_area_thres
-        # in_size = (width, height), conv to int
-        face_det_in_size = tuple(map(int, face_det_in_size))
-        # input size must be multiple of max stride 32 for yolov5 models
-        self.face_det_in_size = tuple(map(check_img_size, face_det_in_size))
         self.face_feat_in_size = tuple(map(int, face_feat_in_size))
 
 
@@ -92,14 +84,6 @@ def bucket_ages_into_groups(age):
     return age
 
 
-def load_net(face_det_onnx_path, face_feat_onnx_path, det_thres, bbox_area_thres, face_det_in_size, face_feat_in_size):
-    # load face det net
-    face_det_net = onnxruntime.InferenceSession(face_det_onnx_path)
-    # load face feat ext net
-    feat_ext_net = onnxruntime.InferenceSession(face_feat_onnx_path)
-    return Net(face_det_net, feat_ext_net, det_thres, bbox_area_thres, face_det_in_size, face_feat_in_size)
-
-
 def extract_imdb_wiki_yolov5(dataset_path, net):
     dataset = dataset_path.split('/')[-1]
     if dataset not in {'imdb', 'wiki'}:
@@ -116,26 +100,18 @@ def extract_imdb_wiki_yolov5(dataset_path, net):
             fail_count += 1
             continue
         try:
-            detections = inference_onnx_model_yolov5_face(
-                net.face_net, image, net.face_det_in_size)
+            dets = net.face_net(image)
         except Exception as e:
             logging.error(
                 f"Failed to run yolov5-face inference on {image_path}: {e}")
             fail_count += 1
             continue
-        if detections is None:
-            logging.error(f"Failed to detect faces for {image_path}")
-            fail_count += 1
-            continue
 
-        iw, ih = net.face_det_in_size
         h, w = image.shape[:2]
-        boxes, confs, areas = get_bboxes_confs_areas(
-            detections, net.det_thres, net.bbox_area_thres, orig_size=(w, h), in_size=(iw, ih))
         face_feats = []
         tx, ty = -10, -1
         bx, by = 10, 5
-        for box in boxes:
+        for box in dets.boxes:
             xmin, ymin, xmax, ymax = box.astype('int')
             x, y, xw, yh = xmin + tx, ymin + ty, xmax + bx, ymax + by
             x, y, xw, yh = max(x, 0), max(y, 0), min(xw, w), min(yh, h)
@@ -148,7 +124,7 @@ def extract_imdb_wiki_yolov5(dataset_path, net):
 
         with open(image_path + '.pkl', 'wb') as stream:
             faces = []
-            for conf, feat in zip(confs, face_feats):
+            for conf, feat in zip(dets.bbox_confs, face_feats):
                 face_info_dict = {}
                 face_info_dict["det_score"] = conf
                 face_info_dict["normed_feature"] = feat
@@ -270,16 +246,16 @@ def main():
                         default="weights/mobile_facenet/mobile_facenet.onnx",
                         help='Path to face feature extracter onnx file. (default: %(default)s).')
     parser.add_argument("--id", "--face_det_in_size", dest="face_det_in_size",
-                        nargs=2, default=(640, 640),
+                        nargs=2, type=int, default=(640, 640),
                         help='Input images are resized to this size (w, h) for face det. (default: %(default)s).')
     parser.add_argument("--if", "--face_feat_in_size", dest="face_feat_in_size",
                         nargs=2, default=(112, 112),
                         help='Face images are resized to this size (w, h) for feature ext. (default: %(default)s).')
     args = parser.parse_args()
     print("Current Arguments: ", args)
-    net = load_net(args.model_det, args.model_feat,
-                   args.det_thres, args.bbox_area_thres,
-                   args.face_det_in_size, args.face_feat_in_size)
+    face_net = load_yolov5_face(args.model_det, args.det_thres, args.bbox_area_thres,
+                                args.face_det_in_size, "cpu")
+    net = Net(face_net, onnxruntime.InferenceSession(args.model_feat), args.face_feat_in_size)
     extract_imdb_wiki_yolov5(args.dataset_path, net)
     clean_imdb_wiki(args.dataset_path)
 

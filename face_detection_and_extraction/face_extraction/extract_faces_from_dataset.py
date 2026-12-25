@@ -3,7 +3,6 @@ import cv2
 import sys
 import glob
 import time
-import torch
 import logging
 import mimetypes
 import traceback
@@ -15,15 +14,14 @@ from datetime import datetime
 sys.path.append(".")
 from modules.utils.parser import get_argparse
 from modules.utils.files import get_file_type, read_json, gen_class2label_from_dir
-from modules.utils.image import check_img_size, scale_coords
-from modules.opencv2_dnn.model import OpenCVFaceDetModel
-from modules.yolov5_face.onnx.onnx_utils import inference_onnx_model_yolov5_face as inf_yolov5
-from modules.yolov5_face.onnx.onnx_utils import get_bboxes_confs_areas as get_bboxes_confs_areas_yolov5
+from modules.yolov5_face.model import YOLOV5FaceModel
 from modules.face_detection_trt_server.inference import TritonServerInferenceSession as face_det_trt_sess
 from modules.facenet_trt_server.inference import TritonServerInferenceSession as face_feat_trt_sess
 from modules.facenet_age_trt_server.inference import TritonServerInferenceSession as face_age_trt_sess
 from modules.facenet_gender_trt_server.inference import TritonServerInferenceSession as face_gender_trt_sess
 from modules.openvino.model import OVFeatModel
+from detect_face_opencv_dnn import load_model as load_opencv_dnn
+from detect_face_yolov5_face import load_model as load_yolov5_face
 
 
 today = datetime.today()
@@ -58,33 +56,12 @@ mimetypes.init()
 
 
 class Net(object):
-    __slots__ = ["face_net", "feature_net", "inf_func", "bbox_conf_area_func",
-                 "feat_net_type", "det_thres", "bbox_area_thres",
+    __slots__ = ["face_net", "feature_net", "feat_net_type",
                  "face_age_net", "face_gender_net",
-                 "FACE_MODEL_MEAN_VALUES",
-                 "FACE_MODEL_INPUT_SIZE",
                  "FACE_FEATURE_SIZE"]
 
-    def __init__(self, face_net, feat_net_type,
-                 inf_func, bbox_conf_area_func,
-                 det_thres, bbox_area_thres,
-                 model_in_size=(640, 640)):
+    def __init__(self, face_net, feat_net_type):
         self.face_net = face_net
-        self.inf_func = inf_func
-        self.bbox_conf_area_func = bbox_conf_area_func
-        self.det_thres = det_thres
-        self.bbox_area_thres = bbox_area_thres
-        # in_size = (width, height), conv to int
-        model_in_size = tuple(map(int, model_in_size))
-        if isinstance(face_net, cv2.dnn_Net):
-            self.FACE_MODEL_INPUT_SIZE = model_in_size
-        else:
-            # input size must be multiple of max stride 32 for yolov5 models
-            self.FACE_MODEL_INPUT_SIZE = tuple(
-                map(check_img_size, model_in_size))
-        # only for cv2 models
-        self.FACE_MODEL_MEAN_VALUES = (104.0, 117.0, 123.0)
-
         self.feat_net_type = feat_net_type
         if feat_net_type == "MOBILE_FACENET_ONNX":
             self.feature_net = onnxruntime.InferenceSession(
@@ -188,83 +165,18 @@ class FrameFacesObj(object):
 
 def load_net(model, prototxt, feat_net_type, det_thres, bbox_area_thres, model_in_size, device="cpu"):
     # load face detection model
-    if device not in {"cpu", "gpu"}:
-        raise NotImplementedError(f"Device {device} is not supported")
-
     fname, fext = os.path.splitext(model)
-    if fext == ".caffemodel":
-        face_net = cv2.dnn.readNetFromCaffe(prototxt, model)
-    elif fext == ".pb":
-        face_net = cv2.dnn.readNetFromTensorflow(model, prototxt)
-    elif fext == ".onnx":
-        face_net = onnxruntime.InferenceSession(model)  # ignores prototxt
-    elif fext in {".pt", ".pth"}:
-        sys.path.append("modules/yolov5_face/pytorch")
-        from modules.yolov5_face.pytorch import attempt_load
-        device = torch.device("cuda" if device == "gpu" and torch.cuda.is_available() else "cpu")
-        face_net = attempt_load(model, device)
-    elif fname == "modules/face_detection_trt_server":
-        face_net = face_det_trt_sess(det_thres, bbox_area_thres, device=device)
+    if fname == "modules/face_detection_trt_server":
+        # area threshold 0: the server knows only the padded size, YOLOV5FaceModel filters by area
+        trt_sess = face_det_trt_sess(det_thres, 0, device=device)
+        face_net = YOLOV5FaceModel(trt_sess, det_thres, bbox_area_thres,
+                                   trt_sess.inference_trt_model_yolov5_face, model_in_size)
+    elif fext in {".caffemodel", ".pb"}:
+        face_net = load_opencv_dnn(model, prototxt, det_thres, bbox_area_thres, model_in_size, device)
     else:
-        raise NotImplementedError(
-            f"[ERROR] model with extension {fext} not implemented")
+        face_net = load_yolov5_face(model, det_thres, bbox_area_thres, model_in_size, device)
 
-    if fext == ".onnx":
-        inf_func = inf_yolov5
-        bbox_conf_area_func = get_bboxes_confs_areas_yolov5
-    elif fext in {".pt", ".pth"}:
-        from modules.yolov5_face.pytorch import inference_pytorch_model_yolov5_face as inf_yolov5_pt
-
-        def inf_func(net, image, *args, **kwargs):
-            return inf_yolov5_pt(net, image, *args)
-        bbox_conf_area_func = get_bboxes_confs_areas_yolov5
-    elif fname == "modules/face_detection_trt_server":
-        inf_func = face_net.inference_trt_model_yolov5_face
-        bbox_conf_area_func = get_bboxes_confs_areas_yolov5
-    else:
-        if device == "cpu":
-            face_net.setPreferableBackend(cv2.dnn.DNN_TARGET_CPU)
-            print("Using CPU device")
-        elif device == "gpu":
-            face_net.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
-            face_net.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
-            print("Using GPU device")
-
-        opencv2_model = OpenCVFaceDetModel(face_net, model_in_size, det_thres, bbox_area_thres)
-
-        def inf_func(net, image, *args, **kwargs):
-            return opencv2_model(image)
-
-        def bbox_conf_area_func(dets, det_thres, bbox_area_thres, orig_size, in_size):
-            w, h = orig_size
-            iw, ih = in_size
-
-            # filter dets below threshold
-            dets = dets[dets[:, -1] > det_thres]
-            # denorm bounding boxes and optional landmark coords to model input_size
-            dets[:, :-1] = dets[:, :-1] * np.array([iw, ih] * ((dets.shape[-1] - 1) // 2))
-            # only select bboxes with area greater than bbox_area_thres of total area of frame
-            total_area = iw * ih
-            bbox_area = ((dets[:, 2] - dets[:, 0]) * (dets[:, 3] - dets[:, 1]))
-            bbox_area_perc = bbox_area / total_area
-            bbox_area_perc_filter = (100 * bbox_area_perc) > bbox_area_thres
-            dets = dets[bbox_area_perc_filter]
-            # select bbox_area_percs higher than bbox_area_thres
-            bbox_area_perc = bbox_area_perc[bbox_area_perc_filter]
-            areas = bbox_area_perc
-
-            confs = dets[:, -1]
-            dets = dets[:, :-1]  # discard bbox conf scores
-            # rescale dets to orig image size taking the padding into account
-            dets = scale_coords((ih, iw), dets, (h, w)).round()
-            # add bbox coords
-            boxes = dets[:, :4]
-            return boxes, confs, areas
-
-    return Net(face_net, feat_net_type,
-               inf_func, bbox_conf_area_func,
-               det_thres, bbox_area_thres,
-               model_in_size)
+    return Net(face_net, feat_net_type)
 
 
 def extract_face_feat_conf_area_list(net, img, save_feat):
@@ -276,15 +188,7 @@ def extract_face_feat_conf_area_list(net, img, save_feat):
         image = img
 
     h, w = image.shape[:2]
-    iw, ih = net.FACE_MODEL_INPUT_SIZE
-    # mean values are ignored when yolov5 model is used
-    detections = net.inf_func(
-        net.face_net, image, net.FACE_MODEL_INPUT_SIZE, mean_values=net.FACE_MODEL_MEAN_VALUES)
-    if detections is None:  # no faces detected
-        return [], [], [], []
-    # obtain bounding boxe coords, conf scores and areas
-    boxes, confs, areas = net.bbox_conf_area_func(
-        detections, net.det_thres, net.bbox_area_thres, orig_size=(w, h), in_size=(iw, ih))
+    dets = net.face_net(image)
 
     # face bbox offsets
     tx, ty = -6, -1
@@ -292,7 +196,7 @@ def extract_face_feat_conf_area_list(net, img, save_feat):
 
     # copy faces and feats from image
     face_list, feat_list = [], []
-    for box in boxes:
+    for box in dets.boxes:
         xmin, ymin, xmax, ymax = box.astype('int')
         # x, y  = top x left, top y left
         # xw, yh =  bottom x right, bottom y right
@@ -304,7 +208,7 @@ def extract_face_feat_conf_area_list(net, img, save_feat):
         if save_feat:
             feat_list.append(net.get_face_features(face.copy()))
         face_list.append(face)
-    return face_list, feat_list, confs, areas
+    return face_list, feat_list, dets.bbox_confs, dets.bbox_areas
 
 
 def save_extracted_faces(frames_faces_obj_list, media_root, class_name,
@@ -456,9 +360,9 @@ def filter_faces_from_data(source_dir, target_dir, net, save_face, save_feat):
         f"Total time taken: {time.time() - init_tm:.2f}s")
     print(
         f"Time for extracting {total_faces_ext} faces is {time.time() - init_tm:.2f}s")
-    if isinstance(net.face_net, face_det_trt_sess):
+    if isinstance(net.face_net, YOLOV5FaceModel) and isinstance(net.face_net.net, face_det_trt_sess):
         print("Shutting down triton-server docker container")
-        net.face_net.container.kill()
+        net.face_net.net.container.kill()
 
 
 def main():
@@ -477,7 +381,7 @@ def main():
                                  "FACENET_OV", "FACENET_TRT", "FACENET_AGE_GENDER"],
                         help="Type of face feature extracter to use for tracking. (default: %(default)s)")
     parser.add_argument("--is", "--input_size", dest="input_size",
-                        nargs=2, default=(400, 500),
+                        nargs=2, type=int, default=(400, 500),
                         help='Input images are resized to this (width, height) -is 640 640. (default: %(default)s).')
     parser.add_argument('--noface', '--dont_save_face', dest="dont_save_face",
                         action="store_false",

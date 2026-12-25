@@ -12,10 +12,8 @@ sys.path.append(".")
 from modules.utils.parser import get_argparse
 from modules.utils.files import get_file_type
 from modules.utils.image import calculate_bbox_iou, get_distinct_rgb_color
-from modules.yolov5_face.onnx.onnx_utils import check_img_size
-from modules.yolov5_face.onnx.onnx_utils import inference_onnx_model_yolov5_face
-from modules.yolov5_face.onnx.onnx_utils import get_bboxes_confs_areas as get_bboxes_confs_areas_yolov5
 from modules.openvino.model import OVFeatModel
+from detect_face_yolov5_face import load_model as load_yolov5_face
 
 today = datetime.today()
 year, month, day, hour, minute, sec = today.year, today.month, today.day, today.hour, today.minute, today.second
@@ -54,28 +52,12 @@ VALID_FILE_EXTS = {'jpg', 'jpeg', 'png', 'ppm', 'bmp', 'pgm',
 
 class Net(object):
     __slots__ = ["face_net", "feature_net",
-                 "inf_func", "bbox_conf_func",
-                 "det_thres", "bbox_area_thres",
-                 "FACE_MODEL_MEAN_VALUES", "FACE_MODEL_INPUT_SIZE",
                  "feat_net_type", "face_feat_bbox_age_gender_list",
                  "normal_thres", "harsh_thres", "use_bbox_iou", "max_faceid"]
 
     def __init__(self, face_net, feat_net_type,
-                 inf_func, bbox_conf_func,
-                 det_thres, bbox_area_thres,
-                 model_in_size=(640, 640),
                  use_bbox_iou_to_track_face=True):
         self.face_net = face_net
-        self.inf_func = inf_func
-        self.bbox_conf_func = bbox_conf_func
-        self.det_thres = det_thres
-        self.bbox_area_thres = bbox_area_thres
-        # in_size = (width, height), conv to int
-        model_in_size = tuple(map(int, model_in_size))
-        # input size must be multiple of max stride 32 for yolov5 models
-        self.FACE_MODEL_INPUT_SIZE = tuple(map(check_img_size, model_in_size))
-        # only for cv2 models
-        self.FACE_MODEL_MEAN_VALUES = (104.0, 117.0, 123.0)
 
         # ################## parameters for face tracking #################### #
         self.face_feat_bbox_age_gender_list = []
@@ -171,26 +153,6 @@ class FrameFacesObj(object):
         return {s: getattr(self, s) for s in self.__slots__ if hasattr(self, s)}
 
 
-def load_net(model, feat_net_type, det_thres, bbox_area_thres, model_in_size, device="cpu"):
-    # load face detection model
-    if device not in {"cpu", "gpu"}:
-        raise NotImplementedError(f"Device {device} is not supported")
-
-    fname, fext = os.path.splitext(model)
-    if fext == ".onnx":
-        face_net = onnxruntime.InferenceSession(model)  # ignores prototxt
-    else:
-        raise NotImplementedError(
-            f"[ERROR] model with extension {fext} not implemented")
-
-    if fext == ".onnx":
-        inf_func = inference_onnx_model_yolov5_face
-        bbox_conf_func = get_bboxes_confs_areas_yolov5
-
-    return Net(face_net, feat_net_type, inf_func, bbox_conf_func,
-               det_thres, bbox_area_thres, model_in_size)
-
-
 def get_age_and_gender_with_cv2_waitKey(image):
     gender, age = '', ''
     age_groups = ['0-5', '5-12', '12-20', '20-50', '50-100']
@@ -243,23 +205,16 @@ def extract_face_img_id_bbox_conf_age_gender_list(net, img):
         orig_image = img
 
     h, w = orig_image.shape[:2]
-    iw, ih = net.FACE_MODEL_INPUT_SIZE
-    faces, bboxes, faceids, confs, ages, genders = [], [], [], [], [], []
+    faces, bboxes, faceids, ages, genders = [], [], [], [], []
 
-    # pass the blob through the network to get raw detections
-    detections = net.inf_func(net.face_net, orig_image,
-                              net.FACE_MODEL_INPUT_SIZE)
-    if detections is None:  # no faces detected
-        return faces, faceids, bboxes, confs, ages, genders
-    # obtain bounding boxesx and conf scores
-    boxes, confs, areas = net.bbox_conf_func(
-        detections, net.det_thres, net.bbox_area_thres, orig_size=(w, h), in_size=(iw, ih))
+    dets = net.face_net(orig_image)
+    confs = dets.bbox_confs
     tx, ty = -10, -1
     bx, by = 10, 5
 
     # copy faces and face features from image
     tl = round(0.002 * (w + h) / 2) + 1
-    for i, box in enumerate(boxes):
+    for i, box in enumerate(dets.boxes):
         # use a new fresh image to show which face is being annotated
         image = orig_image.copy()
         xmin, ymin, xmax, ymax = box.astype('int')
@@ -448,19 +403,16 @@ def main():
                         choices=["FACE_REID_MNV3", "MOBILE_FACENET"],
                         help="Type of face feature extracter to use for tracking. (default: %(default)s)")
     parser.add_argument("-is", "--input_size",
-                        nargs=2,
+                        nargs=2, type=int,
                         default=(300, 400),
                         help='Input images are resized to this (width, height) -is 300 400. (default: %(default)s).')
     args = parser.parse_args()
     logging.info(f"Arguments used: {args}")
     print("Current Arguments: ", args)
 
-    net = load_net(model=args.model,
-                   feat_net_type=args.face_feat_type,
-                   det_thres=args.det_thres,
-                   bbox_area_thres=args.bbox_area_thres,
-                   model_in_size=args.input_size,
-                   device=args.device)
+    face_net = load_yolov5_face(args.model, args.det_thres, args.bbox_area_thres,
+                                args.input_size, args.device)
+    net = Net(face_net, args.face_feat_type)
 
     filter_faces_from_data(args.source_datadir_path,
                            args.target_datadir_path,

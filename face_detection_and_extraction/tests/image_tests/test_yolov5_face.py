@@ -1,9 +1,11 @@
 import cv2
+import pytest
+import torch
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from modules.utils.image import calculate_bbox_iou
-from modules.utils.inference import get_dets_bboxes_confs_lmarks_areas
+from modules.yolov5_face.model import YOLOV5FaceModel
 
 
 def test_torch_blank_jpg(mock_yolov5_face_torch_model, mock_0_faces_image):
@@ -11,49 +13,34 @@ def test_torch_blank_jpg(mock_yolov5_face_torch_model, mock_0_faces_image):
     fpath, _ = mock_0_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     assert len(post_dets.boxes) == 0
     assert len(post_dets.bbox_confs) == 0
     assert len(post_dets.bbox_areas) == 0
 
 
-def test_onnx_blank_jpg(mock_yolov5_face_torch_model, mock_0_faces_image):
-    model = mock_yolov5_face_torch_model
+def test_onnx_blank_jpg(mock_yolov5_face_onnx_model, mock_0_faces_image):
+    model = mock_yolov5_face_onnx_model
     fpath, _ = mock_0_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     assert len(post_dets.boxes) == 0
     assert len(post_dets.bbox_confs) == 0
     assert len(post_dets.bbox_areas) == 0
 
 
-def test_torch_3_faces_jpg(mock_yolov5_face_onnx_model, mock_3_faces_image):
-    model = mock_yolov5_face_onnx_model
+def test_torch_3_faces_jpg(mock_yolov5_face_torch_model, mock_3_faces_image):
+    model = mock_yolov5_face_torch_model
     fpath, _ = mock_3_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     gt_areas = np.array([
-        0.011194, 0.0093605, 0.04028
+        0.01492533, 0.01248067, 0.05370667
     ])
     gt_boxes = np.array([
         [408, 212, 472, 301],
@@ -80,15 +67,10 @@ def test_onnx_3_faces_jpg(mock_yolov5_face_onnx_model, mock_3_faces_image):
     fpath, _ = mock_3_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     gt_areas = np.array([
-        0.011194, 0.0093605, 0.04028
+        0.01492533, 0.01248067, 0.05370667
     ])
     gt_boxes = np.array([
         [408, 212, 472, 301],
@@ -108,3 +90,20 @@ def test_onnx_3_faces_jpg(mock_yolov5_face_onnx_model, mock_3_faces_image):
 
     assert gt_idxs[is_kept].shape[0] == gt_boxes.shape[0]
     assert np.allclose(gt_areas, post_dets.bbox_areas, atol=0.001)
+
+
+@pytest.mark.parametrize("input_size", [(640, 640), (300, 400)])
+def test_box_in_orig_image_pixels(input_size):
+    # non-square image with one white rectangle, (300, 400) is not a multiple of the stride 32
+    image = np.zeros((720, 1280, 3), dtype=np.uint8)
+    image[200:360, 400:560] = 255
+
+    def find_rectangle(_, net_img):
+        assert net_img.shape[0] % 32 == 0 and net_img.shape[1] % 32 == 0
+        ys, xs = np.where(net_img[..., 0] > 200)
+        return torch.tensor([[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1, 0.9]])
+
+    post_dets = YOLOV5FaceModel(None, 0.7, 0.12, find_rectangle, input_size)(image)
+
+    assert np.allclose(post_dets.boxes, [[400, 200, 560, 360]], atol=2)
+    assert np.allclose(post_dets.bbox_areas, 160 * 160 / (1280 * 720), atol=0.001)

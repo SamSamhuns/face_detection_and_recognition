@@ -18,35 +18,24 @@
 
 ## Setup
 
-- Option 1. Using `poetry` (Recommended):
+Install [Poetry](https://python-poetry.org/docs/#installation) 2.x. It installs the exact versions from `poetry.lock`, into the active `conda` or `venv` environment if there is one.
 
 ```bash
 # Install all deps
-poetry install --all-groups
+poetry install --no-root --all-groups
 # Install specific deps
-poetry install --with mobile-facenet,pytorch,onnx
-poetry install --with blazeface,pytorch,onnx
-poetry install --with mtcnn,tensorflow
+poetry install --no-root --with mobile-facenet,pytorch,onnx
+poetry install --no-root --with blazeface,pytorch,onnx
+poetry install --no-root --with mtcnn,tensorflow
 # opencv deps are present in the default installation
-poetry install --with openvino
-poetry install --with yolov5-face,pytorch,onnx
+poetry install --no-root --with openvino
+poetry install --no-root --with yolov5-face,pytorch,onnx
 ```
 
-Note: After updating `pyproject.toml/poetry.lock`, run `python face_detection_and_extraction/scripts/poetry_to_pip_requirements.py` to update requirement files with the updated library versions frompoetry.
-
-- Option 2. Inside a `conda` or `venv` virtual environment:
+The Triton clients, which `extract_faces_from_dataset.py` imports, are not in `poetry.lock`. Install them after that, in the same environment. This can change some of the locked versions.
 
 ```bash
-pip install --upgrade pip
-# install requirements for all face detection
-pip install -r requirements.txt  # required for face_extraction
-# install model specific requirements
-pip install -r face_detection_and_extraction/requirements/mobile_facenet.txt
-pip install -r face_detection_and_extraction/requirements/blazeface.txt
-pip install -r face_detection_and_extraction/requirements/mtcnn.txt
-pip install -r face_detection_and_extraction/requirements/opencv.txt
-pip install -r face_detection_and_extraction/requirements/openvino.txt
-pip install -r face_detection_and_extraction/requirements/yolov5-face.txt
+pip install -r face_detection_and_extraction/requirements/trt_server.txt
 ```
 
 Download the model weights using the instructions [below](#face-detection-and-extraction-weights-download).

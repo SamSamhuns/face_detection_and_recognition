@@ -2,6 +2,7 @@ from typing import Any, Callable, Tuple
 
 import numpy as np
 from modules.models.base import Model
+from modules.utils.image import check_img_size
 
 
 class YOLOV5FaceModel(Model):
@@ -15,15 +16,20 @@ class YOLOV5FaceModel(Model):
             bbox_area_thres: float,
             inf_func: Callable,
             input_size: Tuple[int, int]):
-        Model.__init__(self, input_size, det_thres, bbox_area_thres)
+        """
+        Args:
+            inf_func: runs net on an image of input_size, returns rows of [xmin, ymin, xmax, ymax, conf, ...]
+                      in pixels of that image, or None if there is no face
+            input_size: (width, height), increased to the next multiples of the max stride 32
+        """
+        Model.__init__(self, tuple(map(check_img_size, input_size)), det_thres, bbox_area_thres)
 
         self.net = net
         self.inf_func = inf_func
 
-    def __call__(self,
-                 cv2_img: np.ndarray) -> np.ndarray:
+    def _detect(self, net_img: np.ndarray) -> np.ndarray:
         iw, ih = self.input_size
-        detections = self.inf_func(self.net, cv2_img, self.input_size)
+        detections = self.inf_func(self.net, net_img)
 
         if detections is not None:
             detections = detections.cpu().numpy()

@@ -3,20 +3,13 @@ import time
 import torch
 import torchvision
 import numpy as np
-from modules.utils.image import check_img_size, pad_resize_image, scale_coords
 
 
-def preprocess_image(cv2_image, input_size=(640, 640)):
-    """preprocesses a cv2_image BGR
-    args:
-        cv2_image = cv2 image
-        in_size: in_width, in_height
+def preprocess_image(net_img):
+    """preprocesses a BGR image that has the input size of the net
     """
-    cv2_image = cv2_image[..., ::-1]  # BGR2RGB
-    # make sure img dims are divisible by model stride
-    in_w, in_h = tuple(map(check_img_size, input_size))
-    pad_resized = pad_resize_image(cv2_image, (in_w, in_h))
-    img = np.transpose(pad_resized, (2, 0, 1)).astype(np.float32)  # HWC -> CHW
+    img = net_img[..., ::-1]  # BGR2RGB
+    img = np.transpose(img, (2, 0, 1)).astype(np.float32)  # HWC -> CHW
     img /= 255.0
     img = np.expand_dims(img, axis=0)
     return img
@@ -310,40 +303,8 @@ def xywh2xyxy(x):
     return y
 
 
-def get_bboxes_confs_areas(dets, det_thres, bbox_area_thres, orig_size, in_size):
-    """
-    Returns a tuple of bounding boxes, bbox confidence scores, and bbox area percentages
-    args:
-        dets: np.ndarray of fmt [xmin, ymin, xmax, ymax, conf]
-        det_thres: float bbox detection threshold
-        bbox_area_thres: float bounding box area min threshold
-        orig_size: original image size (width, height)
-        in_size: model input size (width, height)
-    """
-    w, h = orig_size
-    iw, ih = in_size
-    if not isinstance(dets, np.ndarray):
-        dets = dets.numpy()
-    # filter detections below threshold
-    dets = dets[dets[..., 4] > det_thres]
-    # only select bboxes with area greater than 0.15% of total area of frame
-    total_area = iw * ih
-    bbox_area = ((dets[:, 2] - dets[:, 0]) * (dets[:, 3] - dets[:, 1]))
-    bbox_area_perc = (100 * bbox_area / total_area)
-    dets = dets[bbox_area_perc > bbox_area_thres]
-
-    bbox_confs = dets[..., 4]
-    boxes = dets[..., :4]
-    # rescale detections to orig image size taking the padding into account
-    boxes = scale_coords((ih, iw), boxes, (h, w)).round()
-
-    return boxes, bbox_confs, bbox_area_perc
-
-
-def inference_onnx_model_yolov5_face(net, cv2_img, input_size, official=False, **kwargs):
-    # note any other kwargs are ignored
-    resized = preprocess_image(cv2_img, input_size=input_size)
-    outputs = net.run(None, {"images": resized})
+def inference_onnx_model_yolov5_face(net, net_img, official=False):
+    outputs = net.run(None, {"images": preprocess_image(net_img)})
 
     if official:  # for official yolov5 models
         detections = torch.from_numpy(np.array(outputs[0]))

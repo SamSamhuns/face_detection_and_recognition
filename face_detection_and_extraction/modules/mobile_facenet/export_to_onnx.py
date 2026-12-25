@@ -36,7 +36,7 @@ def export_to_onnx(pt_weight_path="weights/mobile_facenet/MobileFace_Net",
                       {0: "batch"}}
     io_shapes_dict = {**in_shape_dict, **out_shape_dict}
 
-    torch.onnx.export(model, dummy_input, onnx_save_path, verbose=False,
+    torch.onnx.export(model, dummy_input, onnx_save_path, verbose=False, dynamo=False,
                       training=torch.onnx.TrainingMode.EVAL,
                       do_constant_folding=True,
                       opset_version=12,

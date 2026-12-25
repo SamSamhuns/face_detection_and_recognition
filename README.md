@@ -32,7 +32,7 @@ poetry install --with openvino
 poetry install --with yolov5-face,pytorch,onnx
 ```
 
-Note: After updating `pyproject.toml/poetry.lock`, run `python face_detection_and_extraction/scripts/export_poetry_to_reqs.py` to update requirement files with the updated library versions frompoetry.
+Note: After updating `pyproject.toml/poetry.lock`, run `python face_detection_and_extraction/scripts/poetry_to_pip_requirements.py` to update requirement files with the updated library versions frompoetry.
 
 - Option 2. Inside a `conda` or `venv` virtual environment:
 

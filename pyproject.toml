@@ -7,12 +7,12 @@ authors = [
 ]
 license = {text = "Apache 2.0"}
 readme = "README.md"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11.5,<3.12"
 dependencies = [
-    "scipy (>=1.16.1,<2.0.0)",
-    "tqdm (>=4.67.1,<5.0.0)",
-    "opencv-python (>=4.10.0.84,<5.0.0)",
-    "gdown (>=5.2.0,<6.0.0)",
+    "scipy (>=1.17.1,<2.0.0)",
+    "tqdm (>=4.70.2,<5.0.0)",
+    "opencv-python (>=4.14.0.94,<5.0.0)",
+    "gdown (>=5.2.2,<6.0.0)",
     "thop (>=0.1.1.post2209072238,<0.2.0)",
     "toml (>=0.10.2,<0.11.0)",
 ]
@@ -25,16 +25,16 @@ build-backend = "poetry.core.masonry.api"
 optional = true
 
 [tool.poetry.group.test.dependencies]
-pytest = "^8.4.1"
-pytest-cov = "^6.2.1"
-pillow = "^12.1.1"
-setuptools = ">=65.0.0,<81.0.0"
+pytest = "^9.2.0"
+pytest-cov = "^7.1.0"
+pillow = "^13.0.0"
+setuptools = ">=84.1.0"
 
 [tool.poetry.group.dev]
 optional = true
 
 [tool.poetry.group.dev.dependencies]
-ruff = "^0.12.11"
+ruff = "^0.17.8"
 
 # ==========================================
 # PYTORCH ECOSYSTEM (Shared by multiple backends)
@@ -43,8 +43,8 @@ ruff = "^0.12.11"
 optional = true
 
 [tool.poetry.group.pytorch.dependencies]
-torch = "2.8.0"
-torchvision = "0.23.0"
+torch = "2.16.0"
+torchvision = "0.29.2"
 
 # ==========================================
 # ONNX ECOSYSTEM (Shared by multiple backends)
@@ -53,9 +53,9 @@ torchvision = "0.23.0"
 optional = true
 
 [tool.poetry.group.onnx.dependencies]
-onnx = "1.17.0"
-onnx-simplifier = "0.4.36"
-onnxruntime = "1.18.1"
+onnx = "1.22.0"  # onnx >= 1.23 writes IR 14 by default, which onnxruntime 1.28 cannot load
+onnxsim = "0.9.0"
+onnxruntime = "1.28.0"  # onnxruntime >= 1.29 sends telemetry by default on Linux
 
 # ==========================================
 # TENSORFLOW ECOSYSTEM
@@ -64,7 +64,7 @@ onnxruntime = "1.18.1"
 optional = true
 
 [tool.poetry.group.tensorflow.dependencies]
-tensorflow = "2.16.1"
+tensorflow = "2.22.1"
 
 # ==========================================
 # FACE DETECTION BACKENDS
@@ -89,7 +89,7 @@ optional = true
 optional = true
 [tool.poetry.group.mtcnn.dependencies]
 mtcnn = "1.0.0"
-setuptools = ">=65.0.0"
+setuptools = ">=84.1.0"
 # Requires tensorflow group
 # Install with: poetry install --with mtcnn,tensorflow
 
@@ -100,15 +100,15 @@ setuptools = ">=65.0.0"
 [tool.poetry.group.openvino]
 optional = true
 [tool.poetry.group.openvino.dependencies]
-openvino = "2024.3.0"
+openvino = "2026.5.1"
 
 # YOLOv5-Face - YOLO-based face detection
 [tool.poetry.group.yolov5-face]
 optional = true
 [tool.poetry.group.yolov5-face.dependencies]
-pillow = "12.1.1"
-PyYAML = "6.0.1"
-requests = "2.32.4"
+pillow = "13.0.0"
+PyYAML = "6.0.5"
+requests = "2.34.2"
 seaborn = "0.13.2"
 thop = "0.1.1.post2209072238"
 # Requires pytorch and onnx groups
@@ -128,15 +128,15 @@ optional = true
 # ==========================================
 [tool.poetry.extras]
 # Basic backends
-blazeface = ["torch", "torchvision", "onnx", "onnx-simplifier", "onnxruntime"]
+blazeface = ["torch", "torchvision", "onnx", "onnxsim", "onnxruntime"]
 mtcnn = ["tensorflow", "mtcnn"]
 openvino = ["openvino"]
-yolov5 = ["torch", "torchvision", "onnx", "onnx-simplifier", "onnxruntime", "pillow", "PyYAML", "requests", "seaborn", "thop"]
+yolov5 = ["torch", "torchvision", "onnx", "onnxsim", "onnxruntime", "pillow", "PyYAML", "requests", "seaborn", "thop"]
 
 # Backend collections
-pytorch-backends = ["torch", "torchvision", "onnx", "onnx-simplifier", "onnxruntime", "pillow", "PyYAML", "requests", "seaborn", "thop"]
+pytorch-backends = ["torch", "torchvision", "onnx", "onnxsim", "onnxruntime", "pillow", "PyYAML", "requests", "seaborn", "thop"]
 tensorflow-backends = ["tensorflow", "mtcnn"]
-all-backends = ["torch", "torchvision", "onnx", "onnx-simplifier", "onnxruntime", "tensorflow", "mtcnn", "openvino", "pillow", "PyYAML", "requests", "seaborn", "thop"]
+all-backends = ["torch", "torchvision", "onnx", "onnxsim", "onnxruntime", "tensorflow", "mtcnn", "openvino", "pillow", "PyYAML", "requests", "seaborn", "thop"]
 
 # Features
 similar-face = ["tensorflow"]

@@ -32,7 +32,7 @@ def export_onnx(img_path, onnx_savepath="weights/blazeface/blazefaceback.onnx", 
     print("onnx input shape", onnx_input.shape)
     output = net(onnx_input)
     print("onnx output shape", output[0].shape, output[1].shape)
-    torch.onnx.export(net, onnx_input, onnx_savepath, verbose=False, opset_version=12,
+    torch.onnx.export(net, onnx_input, onnx_savepath, verbose=False, dynamo=False, opset_version=12,
                       training=torch.onnx.TrainingMode.EVAL,
                       do_constant_folding=True,
                       input_names=['images'],

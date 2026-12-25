@@ -73,7 +73,7 @@ if __name__ == '__main__':
     out_shape_dict = {lname: {0: "batch", 1: "channel", 2: "height", 3: "width", 4: "stride"}
                       for lname in output_names}
     io_shapes_dict = {**in_shape_dict, **out_shape_dict}
-    torch.onnx.export(model, img, f, verbose=False,
+    torch.onnx.export(model, img, f, verbose=False, dynamo=False,
                       training=torch.onnx.TrainingMode.EVAL,
                       do_constant_folding=True,
                       opset_version=11,

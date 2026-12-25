@@ -3,7 +3,6 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from modules.utils.image import calculate_bbox_iou
-from modules.utils.inference import get_dets_bboxes_confs_lmarks_areas
 
 
 def _match_preds_to_gt(gt_boxes: np.ndarray, pred_boxes: np.ndarray):
@@ -22,11 +21,7 @@ def test_slow_blank_jpg(mock_mtcnn_slow_model, mock_0_faces_image):
     fpath, _ = mock_0_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (w, h), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     assert len(post_dets.boxes) == 0
     assert len(post_dets.bbox_confs) == 0
@@ -39,11 +34,7 @@ def test_fast_blank_jpg(mock_mtcnn_fast_model, mock_0_faces_image):
     fpath, _ = mock_0_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (w, h), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     assert len(post_dets.boxes) == 0
     assert len(post_dets.bbox_confs) == 0
@@ -56,12 +47,7 @@ def test_slow_3_faces_jpg(mock_mtcnn_slow_model, mock_3_faces_image):
     fpath, _ = mock_3_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-
-    dets = model(image)
-    iw, ih = model.input_size
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     gt_areas = np.array([
         0.00979424, 0.01138117, 0.04899691
@@ -98,12 +84,7 @@ def test_fast_3_faces_jpg(mock_mtcnn_fast_model, mock_3_faces_image):
     fpath, _ = mock_3_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-
-    dets = model(image)
-    iw, ih = model.input_size
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     gt_areas = np.array([
         0.01053372, 0.01290631, 0.05193915

@@ -1,2 +1,0 @@
--r common.txt
-openvino==2026.5.1

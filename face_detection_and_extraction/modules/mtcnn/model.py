@@ -16,17 +16,13 @@ class MTCNNSlowModel(Model):
             self,
             det_thres: float,
             bbox_area_thres: float):
-        Model.__init__(self, (None, None), det_thres, bbox_area_thres)
+        Model.__init__(self, None, det_thres, bbox_area_thres)
         self.mtcnn = MTCNN()
 
-    def __call__(
-            self,
-            cv2_img: np.ndarray) -> np.ndarray:
-        # set model input_size to input image size
-        self.input_size = cv2_img.shape[:2][::-1]
-        iw, ih = self.input_size
+    def _detect(self, net_img: np.ndarray) -> np.ndarray:
+        ih, iw = net_img.shape[:2]
         try:
-            model_out = self.mtcnn.detect_faces(cv2_img)
+            model_out = self.mtcnn.detect_faces(net_img)
         except ValueError as err:
             # Keras/TF combinations can raise on empty proposal batches.
             # Treat this as "no detections" for stable behavior.
@@ -67,7 +63,7 @@ class MTCNNFastModel(Model):
             factor: float = 0.7,
             thresholds: Tuple[int, int, int] = (0.6, 0.7, 0.8),
             device: str = "cpu:0"):
-        Model.__init__(self, (None, None), det_thres, bbox_area_thres)
+        Model.__init__(self, None, det_thres, bbox_area_thres)
 
         self.min_size = min_size
         self.factor = factor
@@ -100,16 +96,12 @@ class MTCNNFastModel(Model):
             tf.TensorSpec(shape=[3], dtype=tf.float32)
         ])
 
-    def __call__(
-            self,
-            cv2_img: np.ndarray) -> np.ndarray:
-        # set model input_size to input image size
-        self.input_size = cv2_img.shape[:2][::-1]
-        iw, ih = self.input_size
+    def _detect(self, net_img: np.ndarray) -> np.ndarray:
+        ih, iw = net_img.shape[:2]
 
-        bboxes, scores, landmarks = self.mtcnn_func(cv2_img, self.min_size, self.factor, self.thresholds)
+        bboxes, scores, landmarks = self.mtcnn_func(net_img, self.min_size, self.factor, self.thresholds)
         bboxes, scores, landmarks = bboxes.numpy(), scores.numpy(), landmarks.numpy()
-        # bboxes and landmarks must be normalized to input_size
+        # bboxes and landmarks must be normalized to the image size
         # reorder bboxes to have [xmin,ymin,xmax,ymax] fmt from [ymin,xmin,ymax,xmax]
         bboxes = bboxes[:, [1, 0, 3, 2]] / np.array([iw, ih, iw, ih])
         # reorder landmarks to have [x1,y1,x2,y2,x3,y3,x4,y4,x5,y5] fmt from [y1,y2,y3,y4,y5,x1,x2,x3,x4,x5]

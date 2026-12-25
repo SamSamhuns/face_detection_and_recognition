@@ -1,10 +1,9 @@
-from typing import Tuple, List
+from typing import Tuple
 
 import cv2
 import numpy as np
 
-from modules.models.base import Model
-from modules.utils.image import scale_coords
+from modules.models.base import Model, PostProcessedDetection
 from modules.utils.image import pad_resize_image
 
 
@@ -23,13 +22,10 @@ class OpenCVFaceDetModel(Model):
         self.face_net = face_net
         self.face_mean_values = FACE_MEAN_VALUES
 
-    def __call__(
-            self,
-            cv2_img: np.ndarray) -> np.ndarray:
-        resized = pad_resize_image(cv2_img, new_size=self.input_size)
+    def _detect(self, net_img: np.ndarray) -> np.ndarray:
         # opencv expects BGR format
         blob = cv2.dnn.blobFromImage(
-            resized, 1.0, self.input_size, self.face_mean_values)
+            net_img, 1.0, self.input_size, self.face_mean_values)
         self.face_net.setInput(blob)
         detections = self.face_net.forward()[0][0]
         # reorder dets to have [xmin, ymin, xmax, ymax, conf] format
@@ -116,7 +112,7 @@ class OpenCVFaceDetAgeGenderModel(Model):
             input_size: Tuple[int, int],
             det_thres: float,
             bbox_area_thres: float):
-        Model.__init__(self, input_size, det_thres, bbox_area_thres, returns_opt_labels=True)
+        Model.__init__(self, input_size, det_thres, bbox_area_thres)
         self.face_net = OpenCVFaceDetModel(
             face_net, input_size, det_thres, bbox_area_thres)
         self.age_net = OpenCVFaceAgeModel(
@@ -129,23 +125,15 @@ class OpenCVFaceDetAgeGenderModel(Model):
 
     def __call__(
             self,
-            cv2_img: np.ndarray) -> Tuple[np.ndarray, List[str]]:
+            cv2_img: np.ndarray) -> PostProcessedDetection:
         """
-        Returns a tuple of face dets and age_gender pred txt labels
+        Returns face dets with one age_gender pred txt label for each box
         """
-        h, w = cv2_img.shape[:2]
-        mw, mh = self.input_size
         face_dets = self.face_net(cv2_img)
-        opt_labels = []
-
-        # filter face dets below threshold
-        face_dets = face_dets[face_dets[:, 4] > self.det_thres]
-        # scale coords to orig image size
-        bboxes = face_dets[:, :4] * np.array([mw, mh, mw, mh])
-        bboxes = scale_coords((mh, mw), bboxes, (h, w)).round()
+        face_dets.bbox_labels = []
 
         padding = 5
-        for bbox in bboxes:
+        for bbox in face_dets.boxes:
             bbox = list(map(int, bbox))
             # take face crop from face_net detections
             face = cv2_img[max(0, bbox[1] - padding):min(bbox[3] + padding, cv2_img.shape[0] - 1),
@@ -154,9 +142,9 @@ class OpenCVFaceDetAgeGenderModel(Model):
             gender_preds = self.gender_net(face)
             gender = self.gender_list[gender_preds.argmax()]
             age = self.age_list[age_preds.argmax()]
-            opt_labels.append(
+            face_dets.bbox_labels.append(
                 f"{gender}:{gender_preds.max():.2f}," + f"{age}:{age_preds.max():.2f}")
-        return face_dets, opt_labels
+        return face_dets
 
 
 def batch_inference_img(opencv_model: OpenCVFaceDetModel, cv2_img: np.ndarray) -> None:

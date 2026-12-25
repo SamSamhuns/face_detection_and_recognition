@@ -149,7 +149,7 @@ python face_extraction/extract_and_label_faces_from_dataset.py --rd SRC_DATA_DIR
 Install requirements
 
 ```shell
-pip install requirements/dev.txt
+poetry install --no-root --all-groups
 ```
 
 Run tests from inside the `face_detection_and_extraction directory`

@@ -46,7 +46,7 @@ python filter_faces_using_reference.py \
 Install requirements
 
 ```shell
-pip install -r requirements/test.txt
+poetry install --no-root --with similar-face,tensorflow,test
 ```
 
 Run tests from inside the `similar_face_filtering directory`

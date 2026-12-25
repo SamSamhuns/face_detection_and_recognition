@@ -3,7 +3,6 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from modules.utils.image import calculate_bbox_iou
-from modules.utils.inference import get_dets_bboxes_confs_lmarks_areas
 
 
 def test_blank_jpg(mock_openvino_model, mock_0_faces_image):
@@ -11,12 +10,7 @@ def test_blank_jpg(mock_openvino_model, mock_0_faces_image):
     fpath, _ = mock_0_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     assert len(post_dets.boxes) == 0
     assert len(post_dets.bbox_confs) == 0
@@ -28,15 +22,10 @@ def test_3_faces_jpg(mock_openvino_model, mock_3_faces_image):
     fpath, _ = mock_3_faces_image
 
     image = cv2.imread(fpath)
-    h, w = image.shape[:2]
-    iw, ih = model.input_size
-
-    dets = model(image)
-    post_dets = get_dets_bboxes_confs_lmarks_areas(
-        dets, (w, h), (iw, ih), model.det_thres, model.bbox_area_thres)
+    post_dets = model(image)
 
     gt_areas = np.array([
-        0.0099964741, 0.0377225852, 0.0082628834
+        0.01332863, 0.05029678, 0.01101718
     ])
     gt_boxes = np.array([
         [408, 213, 469, 299],

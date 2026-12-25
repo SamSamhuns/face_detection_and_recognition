@@ -136,19 +136,10 @@ def main():
         net = load_yolov5_face(args.model, 0.1, 0.001, (640, 640), "cpu")
 
         def detect(img, imageId):
-            out = net(img)
-            for i in range(out.shape[0]):
-                confidence = out[i, -1]
-                left = int(out[i, 0] * img.shape[1])
-                top = int(out[i, 1] * img.shape[0])
-                right = int(out[i, 2] * img.shape[1])
-                bottom = int(out[i, 3] * img.shape[0])
-
-                x = max(0, min(left, img.shape[1] - 1))
-                y = max(0, min(top, img.shape[0] - 1))
-                w = max(0, min(right - x + 1, img.shape[1] - x))
-                h = max(0, min(bottom - y + 1, img.shape[0] - y))
-                addDetection(detections, imageId, x, y, w, h, score=confidence)
+            dets = net(img)
+            for (left, top, right, bottom), confidence in zip(dets.boxes, dets.bbox_confs):
+                addDetection(detections, imageId, left, top,
+                             right - left, bottom - top, score=confidence)
 
     for i in range(len(dataset['images'])):
         sys.stdout.write('\r%d / %d' % (i + 1, len(dataset['images'])))
@@ -181,7 +172,7 @@ if __name__ == "__main__":
 # Average Recall     (AR) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = 0.259
 # Average Recall     (AR) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = 0.638
 
-# yolov5s
+# yolov5s: not correct, measured when the boxes still included the padding. Measure again with WIDER_val.
 # Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.211
 # Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = 0.504
 # Average Precision  (AP) @[ IoU=0.75      | area=   all | maxDets=100 ] = 0.126

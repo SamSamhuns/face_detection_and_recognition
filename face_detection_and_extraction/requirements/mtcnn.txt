@@ -1,4 +1,0 @@
--r common.txt
-mtcnn==1.0.0
-setuptools>=84.1.0
-tensorflow==2.22.1
